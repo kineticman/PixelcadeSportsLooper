@@ -14,7 +14,9 @@ requests to the Pixelcade HTTP API.
 - **Sports:** 19 ESPN leagues, including the NFL, NBA, NHL, MLB, college sports,
   MLS, major European soccer leagues, and the UEFA Champions League.
 - **Team filtering:** Limit a league to specific team abbreviations, such as
-  `NYY,BOS` for MLB.
+  `NYY,BOS` for MLB. College football and men's/women's college basketball can
+  automatically refresh a league's filter from the current ESPN Top 25 rankings
+  once per day.
 - **Weather and clocks:** ZIP-code weather plus digital, word, retro-arcade, and
   character-themed clocks.
 - **Optional modules:** Stocks, RSS news tickers, and 21 Pixelcade widgets for
@@ -103,6 +105,11 @@ The main sections are:
 | `weather`, `clock` | Location, display time, and clock appearance |
 | `stocks`, `news` | Optional stock ticker and RSS feed settings |
 | Widget sections | Enable and set display duration for Pixelcade Companion widgets |
+
+For college football and men's/women's college basketball, set a league's
+`top25_auto` option to `true` to refresh its team filter once per local calendar
+day. The saved `teams` value remains available as a fallback when ESPN cannot be
+reached.
 
 Default display timing is controlled by the module's `duration`. Sports use
 `sports.seconds_per_game` for each matching game. `pixelcade.minimum_display_seconds`

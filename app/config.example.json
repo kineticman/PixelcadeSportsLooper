@@ -106,15 +106,18 @@
       },
       "college-football": {
         "enabled": false,
-        "teams": ""
+        "teams": "",
+        "top25_auto": false
       },
       "mens-college-basketball": {
         "enabled": false,
-        "teams": ""
+        "teams": "",
+        "top25_auto": false
       },
       "womens-college-basketball": {
         "enabled": false,
-        "teams": ""
+        "teams": "",
+        "top25_auto": false
       },
       "college-baseball": {
         "enabled": false,

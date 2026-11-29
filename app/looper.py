@@ -10,6 +10,11 @@ from datetime import datetime, timedelta
 import tenacity
 from tenacity import retry, stop_after_attempt, wait_fixed
 
+if __package__:
+    from . import web as web_api
+else:
+    import web as web_api
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(SCRIPT_DIR, 'config.json')
 # Host sysfs (where the container can see the real tty devices)
@@ -93,6 +98,9 @@ PIXELCADE_WIDGET_MODULES = {
 
 game_cache = {}
 cache_expiry = datetime.now()
+_top25_daily_cache = {}
+_top25_daily_cache_date = {}
+_top25_daily_lock = threading.Lock()
 
 
 def load_config():
@@ -317,6 +325,56 @@ def _update_game_cache(cfg, date):
     logging.info(f"ESPN cache updated: {len(game_cache)} leagues")
 
 
+def _manual_filter_teams(league_cfg):
+    return [
+        team.strip()
+        for team in str(league_cfg.get('teams', '')).split(',')
+        if team.strip()
+    ]
+
+
+def _daily_top25_teams(league):
+    today = datetime.now().date()
+    with _top25_daily_lock:
+        if _top25_daily_cache_date.get(league) == today:
+            return list(_top25_daily_cache.get(league, []))
+
+    try:
+        ranking_name, teams = web_api.fetch_top25(league)
+        teams = list(teams)
+        logging.info(
+            "Top 25 auto-filter refreshed for %s from %s (%s teams)",
+            league,
+            ranking_name,
+            len(teams),
+        )
+    except Exception as e:
+        teams = []
+        logging.warning("Top 25 auto-filter refresh failed for %s: %s", league, e)
+
+    with _top25_daily_lock:
+        _top25_daily_cache_date[league] = today
+        if teams:
+            _top25_daily_cache[league] = teams
+        return list(_top25_daily_cache.get(league, []))
+
+
+def _league_filter_teams(league, league_cfg, use_filter):
+    manual_teams = _manual_filter_teams(league_cfg)
+    if not use_filter or not league_cfg.get('top25_auto', False):
+        return manual_teams
+
+    top25_teams = _daily_top25_teams(league)
+    if top25_teams:
+        return top25_teams
+    if manual_teams:
+        logging.warning(
+            "Top 25 auto-filter unavailable for %s; using the saved manual team list",
+            league,
+        )
+    return manual_teams
+
+
 def _display_weather(cfg, pixelcade_url, stop_event):
     mod = cfg.get('weather', {})
     zip_code = mod.get('zip_code', '').strip()
@@ -396,10 +454,10 @@ def _display_sports(cfg, pixelcade_url, date, stop_event):
             continue
 
         games = game_cache.get(league, [])
-        teams = [t.strip() for t in league_cfg.get('teams', '').split(',') if t.strip()]
+        teams = _league_filter_teams(league, league_cfg, use_filter)
 
         params = {'ledonly': 'true'}
-        if teams and use_filter:
+        if teams:
             params['teams'] = ','.join(teams)
             games = [
                 g for g in games

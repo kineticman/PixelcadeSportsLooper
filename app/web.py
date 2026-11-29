@@ -18,6 +18,20 @@ HOST_SYS_PATH = os.environ.get('HOST_SYS_PATH', '/host-sys')
 PIXELCADE_USB_IDS = {('1b4f', '0008')}
 DEFAULT_RECOVERY_HOLD_SECONDS = int(os.environ.get('PIXELCADE_RECOVERY_HOLD_SECONDS', '90'))
 PIXELCADE_USB_ROOT = os.environ.get('PIXELCADE_USB_ROOT', '')
+TOP25_RANKING_SOURCES = {
+    'college-football': {
+        'url': 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/rankings',
+        'preferred': ('Playoff Committee Rankings', 'AP Top 25'),
+    },
+    'mens-college-basketball': {
+        'url': 'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/rankings',
+        'preferred': ('AP Top 25',),
+    },
+    'womens-college-basketball': {
+        'url': 'https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/rankings',
+        'preferred': ('AP Top 25',),
+    },
+}
 
 # Injected by main.py before the server starts
 _config_lock: threading.Lock = None
@@ -60,6 +74,72 @@ def save_config():
 def get_status():
     with _status_lock:
         return jsonify(dict(_status))
+
+
+def _top25_from_rankings(payload, preferred_names):
+    if not isinstance(payload, dict):
+        raise RuntimeError('ESPN returned invalid rankings')
+    rankings = payload.get('rankings') or []
+    ranking = next(
+        (
+            candidate
+            for name in preferred_names
+            for candidate in rankings
+            if candidate.get('name') == name
+        ),
+        rankings[0] if rankings else None,
+    )
+    if ranking is None:
+        raise RuntimeError('ESPN did not return any rankings')
+
+    teams = []
+    for rank in sorted(ranking.get('ranks') or [], key=lambda item: int(item.get('current') or 999)):
+        abbreviation = ((rank.get('team') or {}).get('abbreviation') or '').strip()
+        if abbreviation and abbreviation not in teams:
+            teams.append(abbreviation)
+        if len(teams) == 25:
+            break
+
+    if not teams:
+        raise RuntimeError(f"ESPN returned an empty {ranking.get('name') or 'Top 25'}")
+    return ranking.get('name') or 'Top 25', teams
+
+
+def fetch_top25(league, timeout=10):
+    source = TOP25_RANKING_SOURCES.get(league)
+    if source is None:
+        raise ValueError(f'No Top 25 source for {league}')
+    resp = http_requests.get(source['url'], timeout=timeout)
+    resp.raise_for_status()
+    return _top25_from_rankings(resp.json(), source['preferred'])
+
+
+@app.route('/api/rankings/top25/<league>')
+def get_top25(league):
+    source = TOP25_RANKING_SOURCES.get(league)
+    if source is None:
+        return jsonify({'ok': False, 'error': f'No Top 25 source for {league}'}), 404
+
+    try:
+        ranking_name, teams = fetch_top25(league)
+        return jsonify({
+            'ok': True,
+            'league': league,
+            'ranking': ranking_name,
+            'team_count': len(teams),
+            'teams': ','.join(teams),
+        })
+    except http_requests.exceptions.Timeout:
+        return jsonify({'ok': False, 'error': 'ESPN rankings request timed out'}), 504
+    except http_requests.RequestException as e:
+        logging.warning("ESPN Top 25 lookup failed for %s: %s", league, e)
+        return jsonify({'ok': False, 'error': 'Unable to load rankings from ESPN'}), 502
+    except (TypeError, ValueError) as e:
+        logging.warning("Invalid ESPN Top 25 payload for %s: %s", league, e)
+        return jsonify({'ok': False, 'error': 'ESPN returned invalid rankings'}), 502
+    except RuntimeError as e:
+        logging.warning("ESPN Top 25 lookup failed for %s: %s", league, e)
+        return jsonify({'ok': False, 'error': str(e)}), 502
 
 
 

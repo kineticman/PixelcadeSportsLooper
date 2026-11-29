@@ -26,6 +26,7 @@
                   border-bottom: 1px solid #f0f0f0; }
     .league-row:last-child { border-bottom: none; }
     .league-name { width: 220px; font-size: .9rem; }
+    .top25-btn { min-width: 122px; }
     .feed-row { display: flex; gap: 8px; margin-bottom: 6px; }
     .toast-container { position: fixed; bottom: 1rem; right: 1rem; z-index: 9999; }
     #saveBtn { min-width: 90px; }
@@ -301,6 +302,7 @@
             <div class="col-auto" style="width:70px; text-align:center"><small class="text-muted fw-semibold">On</small></div>
             <div class="col"><small class="text-muted fw-semibold">Team filter (abbreviations, comma-separated)</small></div>
           </div>
+          <div class="form-text mb-2">Enable <strong>Top 25 daily</strong> on College Football or Basketball to refresh that league's ESPN rankings once per day.</div>
           <div id="leaguesList"></div>
         </div>
       </div>
@@ -509,6 +511,12 @@ const LEAGUE_NAMES = {
   'college-baseball':          'College Baseball',
 };
 
+const TOP25_LEAGUES = new Set([
+  'college-football',
+  'mens-college-basketball',
+  'womens-college-basketball',
+]);
+
 const WIDGET_MODULES = {
   youtube:           {label: 'YouTube Stats', duration: 10},
   calendar:          {label: 'Calendar Events', duration: 10},
@@ -716,6 +724,7 @@ function renderLeagues(leagues) {
   container.innerHTML = '';
   Object.keys(LEAGUE_NAMES).forEach(key => {
     const ldata = leagues[key] ?? {enabled: false, teams: ''};
+    const top25Auto = Boolean(ldata.top25_auto);
     const row = document.createElement('div');
     row.className = 'league-row';
     row.innerHTML = `
@@ -725,12 +734,70 @@ function renderLeagues(leagues) {
           <input class="form-check-input league-enabled" type="checkbox" data-league="${key}" ${ldata.enabled ? 'checked' : ''}>
         </div>
       </div>
-      <div class="flex-grow-1">
-        <input type="text" class="form-control form-control-sm league-teams" data-league="${key}"
-               value="${ldata.teams ?? ''}" placeholder="e.g. NYY,BOS (leave blank for all)">
+      <div class="flex-grow-1 d-flex gap-2">
+        <input type="text" class="form-control form-control-sm league-teams flex-grow-1" data-league="${key}"
+               value="${ldata.teams ?? ''}"
+               placeholder="${top25Auto ? 'Auto: current ESPN Top 25 refreshes daily' : 'e.g. NYY,BOS (leave blank for all)'}"
+               ${top25Auto ? 'readonly' : ''}>
+        ${TOP25_LEAGUES.has(key) ? `
+          <button type="button" class="btn btn-outline-secondary btn-sm top25-btn league-top25 ${top25Auto ? 'active' : ''}"
+                  data-league="${key}" data-auto="${top25Auto}" aria-pressed="${top25Auto}"
+                  onclick="toggleTop25('${key}', this)" title="Toggle automatic daily Top 25 filtering">
+            <i class="bi bi-arrow-repeat me-1"></i>Top 25 daily
+          </button>` : ''}
       </div>`;
     container.appendChild(row);
   });
+}
+
+function setTop25Mode(league, enabled) {
+  const input = document.querySelector(`.league-teams[data-league="${league}"]`);
+  const button = document.querySelector(`.league-top25[data-league="${league}"]`);
+  if (input) {
+    input.readOnly = enabled;
+    input.placeholder = enabled
+      ? 'Auto: current ESPN Top 25 refreshes daily'
+      : 'e.g. NYY,BOS (leave blank for all)';
+  }
+  if (button) {
+    button.dataset.auto = String(enabled);
+    button.classList.toggle('active', enabled);
+    button.setAttribute('aria-pressed', String(enabled));
+  }
+}
+
+async function fetchTop25(league) {
+  const res = await fetch(`/api/rankings/top25/${encodeURIComponent(league)}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `Rankings request failed (${res.status})`);
+  }
+  return data;
+}
+
+async function toggleTop25(league, button) {
+  const enabled = button.dataset.auto !== 'true';
+  setTop25Mode(league, enabled);
+  if (!enabled) {
+    showToast(`Top 25 daily disabled for ${LEAGUE_NAMES[league]}. Click Save to keep this change.`, 'warning');
+    return;
+  }
+
+  const originalLabel = button.innerHTML;
+  button.disabled = true;
+  button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>';
+  try {
+    const data = await fetchTop25(league);
+    const input = document.querySelector(`.league-teams[data-league="${league}"]`);
+    input.value = data.teams;
+    showToast(`${data.ranking} will refresh daily for ${LEAGUE_NAMES[league]}. Click Save to enable it.`, 'success');
+  } catch (e) {
+    showToast(`Top 25 daily enabled, but the first lookup failed: ${e.message || e}`, 'warning');
+  } finally {
+    button.disabled = false;
+    button.innerHTML = originalLabel;
+    setTop25Mode(league, true);
+  }
 }
 
 function getLeagues() {
@@ -738,7 +805,12 @@ function getLeagues() {
   document.querySelectorAll('.league-enabled').forEach(el => {
     const key = el.dataset.league;
     const teams = document.querySelector(`.league-teams[data-league="${key}"]`).value.trim();
-    result[key] = {enabled: el.checked, teams};
+    const league = {enabled: el.checked, teams};
+    if (TOP25_LEAGUES.has(key)) {
+      const top25Button = document.querySelector(`.league-top25[data-league="${key}"]`);
+      league.top25_auto = top25Button?.dataset.auto === 'true';
+    }
+    result[key] = league;
   });
   return result;
 }
