@@ -109,7 +109,9 @@ The main sections are:
 For college football and men's/women's college basketball, set a league's
 `top25_auto` option to `true` to refresh its team filter once per local calendar
 day. The saved `teams` value remains available as a fallback when ESPN cannot be
-reached.
+reached. SportsLooper sends Pixelcade only the ranked teams that are actually
+playing that day, so Pixelcade's built-in score ticker stays focused on the
+relevant matchups.
 
 Default display timing is controlled by the module's `duration`. Sports use
 `sports.seconds_per_game` for each matching game. `pixelcade.minimum_display_seconds`

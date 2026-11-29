@@ -104,5 +104,31 @@ class DailyTop25FilterTests(unittest.TestCase):
         self.assertEqual(teams, ['OSU', 'MICH'])
 
 
+class ActiveFilterTeamTests(unittest.TestCase):
+    def test_only_ranked_teams_playing_today_are_sent_to_pixelcade(self):
+        games = [
+            {
+                'competitions': [{'competitors': [
+                    {'team': {'abbreviation': 'MEM'}},
+                    {'team': {'abbreviation': 'DAY'}},
+                ]}],
+            },
+            {
+                'competitions': [{'competitors': [
+                    {'team': {'abbreviation': 'QUC'}},
+                    {'team': {'abbreviation': 'HOU'}},
+                ]}],
+            },
+        ]
+
+        filtered, active = looper._filter_games_by_teams(
+            games,
+            ['HOU', 'UVA', 'MEM', 'TTU'],
+        )
+
+        self.assertEqual(filtered, games)
+        self.assertEqual(active, ['MEM', 'HOU'])
+
+
 if __name__ == '__main__':
     unittest.main()

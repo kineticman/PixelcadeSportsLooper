@@ -375,6 +375,27 @@ def _league_filter_teams(league, league_cfg, use_filter):
     return manual_teams
 
 
+def _filter_games_by_teams(games, teams):
+    selected = set(teams)
+    filtered_games = []
+    active_teams = []
+    for game in games:
+        competitions = game.get('competitions') or []
+        competitors = competitions[0].get('competitors', []) if competitions else []
+        game_teams = [
+            (comp.get('team') or {}).get('abbreviation')
+            for comp in competitors
+        ]
+        matched = [team for team in game_teams if team in selected]
+        if not matched:
+            continue
+        filtered_games.append(game)
+        for team in matched:
+            if team not in active_teams:
+                active_teams.append(team)
+    return filtered_games, active_teams
+
+
 def _display_weather(cfg, pixelcade_url, stop_event):
     mod = cfg.get('weather', {})
     zip_code = mod.get('zip_code', '').strip()
@@ -458,16 +479,9 @@ def _display_sports(cfg, pixelcade_url, date, stop_event):
 
         params = {'ledonly': 'true'}
         if teams:
-            params['teams'] = ','.join(teams)
-            games = [
-                g for g in games
-                if 'competitions' in g and g['competitions']
-                and any(
-                    team == comp['team']['abbreviation']
-                    for comp in g['competitions'][0].get('competitors', [])
-                    for team in teams
-                )
-            ]
+            games, active_teams = _filter_games_by_teams(games, teams)
+            if active_teams:
+                params['teams'] = ','.join(active_teams)
 
         if not games:
             logging.debug(f"No games for {league} on {date}")
