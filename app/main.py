@@ -47,8 +47,10 @@ def auto_recovery_loop(stop_event):
 
     The kernel retries enumeration a few times, then gives up until something
     re-triggers the port, so a failed power-on leaves the marquee dark all day.
-    Retry on a backoff schedule instead: port power-cycle first (the software
-    equivalent of replugging the cable), then a root-hub reset.
+    Retry on a backoff schedule instead with a port power-cycle (the software
+    equivalent of replugging the cable). A root-hub reset is deliberately not
+    automatic: on this host it also drops every other device on the bus (the
+    pinball controls, Bluetooth). It remains available as a manual action.
     """
     missing_since = None
     attempts = 0
@@ -93,18 +95,16 @@ def auto_recovery_loop(stop_event):
                 continue
 
             attempts += 1
-            order = ['port-reset', 'root-reset'] if attempts % 2 else ['root-reset', 'port-reset']
+            action = 'port-reset'
             device = None
-            for action in order:
-                try:
-                    device, hold = web.run_auto_recovery(action)
-                    logging.warning(
-                        "Auto-recovery attempt %s: %s on %s (looper held %ss)",
-                        attempts, action, device.get('sysfs_name'), hold,
-                    )
-                    break
-                except Exception as e:
-                    logging.warning("Auto-recovery attempt %s (%s) failed: %s", attempts, action, e)
+            try:
+                device, hold = web.run_auto_recovery(action)
+                logging.warning(
+                    "Auto-recovery attempt %s: %s on %s (looper held %ss)",
+                    attempts, action, device.get('sysfs_name'), hold,
+                )
+            except Exception as e:
+                logging.warning("Auto-recovery attempt %s (%s) failed: %s", attempts, action, e)
 
             with status_lock:
                 status['pixelcade_auto_recovery_last_attempt'] = now

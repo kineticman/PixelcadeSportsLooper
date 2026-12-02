@@ -651,6 +651,10 @@ function getWidgetConfig() {
 }
 
 // ── Sequence drag-and-drop ──
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+
 function renderSequence(seq) {
   const list = document.getElementById('sequenceList');
   list.innerHTML = '';
@@ -661,8 +665,8 @@ function renderSequence(seq) {
     item.dataset.mod = mod;
     item.innerHTML = `
       <span class="drag-handle"><i class="bi bi-grip-vertical"></i></span>
-      <span class="flex-grow-1">${MODULE_LABELS[mod] ?? mod}</span>
-      <button class="btn btn-outline-danger btn-sm py-0 px-1" onclick="removeFromSequence('${mod}')" title="Remove">
+      <span class="flex-grow-1">${escapeHtml(MODULE_LABELS[mod] ?? mod)}</span>
+      <button class="btn btn-outline-danger btn-sm py-0 px-1" data-mod="${escapeHtml(mod)}" onclick="removeFromSequence(this.dataset.mod)" title="Remove">
         <i class="bi bi-x"></i>
       </button>`;
     item.addEventListener('dragstart', onDragStart);
@@ -910,6 +914,18 @@ function buildConfig() {
 }
 
 // ── Pixelcade connection test ──
+function showTestError(container, message, withIcon = true) {
+  const badge = document.createElement('span');
+  badge.className = 'badge bg-danger';
+  if (withIcon) {
+    const icon = document.createElement('i');
+    icon.className = 'bi bi-x-circle me-1';
+    badge.appendChild(icon);
+  }
+  badge.appendChild(document.createTextNode(message));
+  container.replaceChildren(badge);
+}
+
 async function testConnection() {
   const btn = document.getElementById('testBtn');
   const result = document.getElementById('testResult');
@@ -928,11 +944,11 @@ async function testConnection() {
     if (data.ok) {
       result.innerHTML = '<span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Connected!</span>';
     } else {
-      result.innerHTML = `<span class="badge bg-danger"><i class="bi bi-x-circle me-1"></i>${data.error}</span>`;
+      showTestError(result, data.error);
     }
   } catch (e) {
     result.style.display = 'block';
-    result.innerHTML = `<span class="badge bg-danger">Request failed: ${e}</span>`;
+    showTestError(result, `Request failed: ${e}`, false);
   } finally {
     btn.disabled = false;
     btn.innerHTML = '<i class="bi bi-plug me-1"></i>Test';

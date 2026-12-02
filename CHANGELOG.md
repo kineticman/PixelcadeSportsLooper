@@ -3,7 +3,7 @@
 ## [Unreleased]
 ### Added
 - **Log rotation for the Pixelcade listener**: `deploy/logrotate-pixelcade.conf` caps `pixelweb-debug.log` at 100 MB with three compressed rotations, since the file otherwise grows unbounded.
-- **Auto-recovery for a missing marquee**: after a failed USB power-on the kernel stops retrying enumeration and the panel stays dark until the cable is reseated. A watchdog thread now power-cycles the port the marquee was last seen on (the software equivalent of replugging it), escalating to a root-hub reset on alternate attempts, with backoff. Toggle and timings are in the Pixelcade tab of the admin UI.
+- **Auto-recovery for a missing marquee**: after a failed USB power-on the kernel stops retrying enumeration and the panel stays dark until the cable is reseated. A watchdog thread now power-cycles the port the marquee was last seen on (the software equivalent of replugging it), with backoff. It never resets the whole USB root hub automatically, since that drops every other device on the bus; the root reset stays a manual action. Toggle and timings are in the Pixelcade tab of the admin UI.
 
 ### Changed
 - **Pixelcade USB root auto-detection**: recovery root resets now target the USB root hub the detected device is attached to, falling back to the configured `pixelcade.usb_root` only when no device is present, so recovery survives moving the marquee to a different port.

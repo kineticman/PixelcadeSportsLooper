@@ -2,9 +2,10 @@ import json
 import glob
 import logging
 import os
+import tempfile
 import time
 import threading
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import requests as http_requests
 from flask import Flask, jsonify, render_template, request
@@ -59,14 +60,76 @@ def get_config():
             return jsonify(json.load(f))
 
 
+def validate_config(data):
+    """Return an error string if data can't be a usable config, else None.
+
+    Deliberately shallow: it guards the shapes the looper indexes unconditionally
+    so a bad save can't take the display loop down, without second-guessing
+    module-specific values.
+    """
+    if not isinstance(data, dict):
+        return 'Config must be a JSON object'
+    pixelcade = data.get('pixelcade')
+    if not isinstance(pixelcade, dict):
+        return 'Config is missing the "pixelcade" section'
+    url = pixelcade.get('url')
+    parsed = urlparse(url) if isinstance(url, str) else None
+    if not parsed or parsed.scheme not in ('http', 'https') or not parsed.netloc:
+        return 'pixelcade.url must be an http(s) URL'
+    for key, value in data.items():
+        if not isinstance(value, dict):
+            return f'Config section "{key}" must be an object'
+    sequence = (data.get('order') or {}).get('sequence', [])
+    if not isinstance(sequence, list) or not all(isinstance(item, str) for item in sequence):
+        return 'order.sequence must be a list of module names'
+    return None
+
+
+def _write_config_atomic(data):
+    """Write config via temp file + rename so a crash can't leave it truncated.
+
+    config.json is a single-file bind mount in docker-compose, and rename() over a
+    mount point fails with EBUSY, so fall back to an in-place write in that case.
+    """
+    directory = os.path.dirname(CONFIG_PATH)
+    fd, tmp_path = tempfile.mkstemp(dir=directory, prefix='.config.', suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w') as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.replace(tmp_path, CONFIG_PATH)
+        except OSError:
+            with open(tmp_path) as src, open(CONFIG_PATH, 'w') as dst:
+                dst.write(src.read())
+                dst.flush()
+                os.fsync(dst.fileno())
+            os.unlink(tmp_path)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
+
+
+def _saved_pixelcade_url():
+    try:
+        with _config_lock:
+            with open(CONFIG_PATH) as f:
+                return (json.load(f).get('pixelcade', {}).get('url') or '').rstrip('/')
+    except (OSError, ValueError):
+        logging.exception("Unable to read configured Pixelcade URL")
+        return ''
+
+
 @app.route('/api/config', methods=['POST'])
 def save_config():
-    data = request.get_json(force=True)
-    if not isinstance(data, dict):
-        return jsonify({'ok': False, 'error': 'Invalid JSON'}), 400
+    data = request.get_json(force=True, silent=True)
+    error = validate_config(data)
+    if error:
+        return jsonify({'ok': False, 'error': error}), 400
     with _config_lock:
-        with open(CONFIG_PATH, 'w') as f:
-            json.dump(data, f, indent=2)
+        _write_config_atomic(data)
     return jsonify({'ok': True})
 
 
@@ -512,10 +575,11 @@ def pixelcade_recovery():
 @app.route('/api/pixelcade-command', methods=['POST'])
 def send_pixelcade_command():
     data = request.get_json(force=True)
-    base_url = (data.get('url') or '').rstrip('/')
+    # Only ever talk to the saved Pixelcade URL, never a client-supplied host.
+    base_url = _saved_pixelcade_url()
     path = (data.get('path') or '').strip()
     if not base_url:
-        return jsonify({'ok': False, 'error': 'No Pixelcade URL provided'}), 400
+        return jsonify({'ok': False, 'error': 'No Pixelcade URL is saved in the config'}), 400
     if not path.startswith('/') or path.startswith('//') or '..' in path:
         return jsonify({'ok': False, 'error': 'Command path must start with / and stay relative'}), 400
     try:
@@ -540,6 +604,8 @@ def test_pixelcade():
     url = (data.get('url') or '').rstrip('/')
     if not url:
         return jsonify({'ok': False, 'error': 'No URL provided'})
+    if url != _saved_pixelcade_url():
+        return jsonify({'ok': False, 'error': 'Save the config first; only the saved Pixelcade URL can be tested'})
     try:
         resp = http_requests.get(
             f"{url}/info",

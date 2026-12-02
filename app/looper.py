@@ -177,7 +177,10 @@ def _pixelcade_request_cooldown(cfg):
 
 
 def _minimum_display_seconds(cfg):
-    return max(0, min(int(cfg.get('pixelcade', {}).get('minimum_display_seconds', 12)), 120))
+    try:
+        return max(0, min(int(cfg.get('pixelcade', {}).get('minimum_display_seconds', 12)), 120))
+    except (TypeError, ValueError):
+        return 12
 
 
 def _confirm_output_seconds(cfg):
@@ -718,8 +721,14 @@ def main_loop(stop_event):
             logging.warning(f"Startup banner failed: {e}")
 
     current_date = None
+    last_good_cfg = cfg
     while not stop_event.is_set():
-        cfg = load_config()
+        try:
+            cfg = load_config()
+            last_good_cfg = cfg
+        except (OSError, ValueError) as e:
+            logging.error(f"Unable to load config ({e}); continuing with the last good config")
+            cfg = last_good_cfg
         date = datetime.now().strftime('%Y%m%d')
         if date != current_date:
             current_date = date
@@ -729,7 +738,12 @@ def main_loop(stop_event):
         for module in modules:
             if stop_event.is_set():
                 break
-            display_module(module, cfg, date, stop_event)
+            try:
+                display_module(module, cfg, date, stop_event)
+            except Exception:
+                logging.exception(f"Module {module} failed unexpectedly")
+                # Avoid a hot loop if the failure repeats immediately.
+                _sleep(5, stop_event)
 
     with status_lock:
         status['running'] = False
