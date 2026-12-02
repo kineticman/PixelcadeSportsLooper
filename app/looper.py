@@ -97,7 +97,9 @@ PIXELCADE_WIDGET_MODULES = {
 }
 
 game_cache = {}
-cache_expiry = datetime.now()
+cache_expiry = datetime.min
+_game_cache_date = None
+_game_cache_lock = threading.Lock()
 _top25_daily_cache = {}
 _top25_daily_cache_date = {}
 _top25_daily_lock = threading.Lock()
@@ -156,10 +158,24 @@ def _recovery_hold_remaining():
     return remaining, reason
 
 
-def check_pixelcade_health(pixelcade_url, timeout):
-    """Returns True if healthy, raises tenacity.RetryError / RequestException if not."""
-    _pixelcade_health_request(pixelcade_url, timeout)
+def check_pixelcade_health(pixelcade_url, timeout, retries=True):
+    """Returns True if healthy, raises tenacity.RetryError / RequestException if not.
+
+    With retries=False a single attempt is made, for callers that already know the
+    marquee is down and just want to learn whether it has come back.
+    """
+    request = _pixelcade_health_request
+    if not retries:
+        request = request.retry_with(stop=stop_after_attempt(1))
+    request(pixelcade_url, timeout)
     return True
+
+
+def _health_check_interval(cfg):
+    try:
+        return max(1, min(int(cfg.get('pixelcade', {}).get('health_check_interval', 30)), 300))
+    except (TypeError, ValueError):
+        return 30
 
 
 def _sleep(seconds, stop_event):
@@ -316,16 +332,21 @@ def _fetch_espn_games(league, date):
 
 
 def _update_game_cache(cfg, date):
-    global game_cache, cache_expiry
-    if datetime.now() < cache_expiry:
-        return
-    leagues_cfg = cfg.get('sports', {}).get('leagues', {})
-    enabled = [l for l in SUPPORTED_LEAGUES if leagues_cfg.get(l, {}).get('enabled', False)]
-    game_cache = {l: _fetch_espn_games(l, date) for l in enabled}
-    cache_expiry = datetime.now() + timedelta(minutes=30)
-    with status_lock:
-        status['last_cache_refresh'] = datetime.now().isoformat()
-    logging.info(f"ESPN cache updated: {len(game_cache)} leagues")
+    global game_cache, cache_expiry, _game_cache_date
+    with _game_cache_lock:
+        if _game_cache_date == date and datetime.now() < cache_expiry:
+            return
+        if _game_cache_date != date:
+            # Never fall back to a previous day's games when a fetch fails.
+            game_cache = {}
+        leagues_cfg = cfg.get('sports', {}).get('leagues', {})
+        enabled = [l for l in SUPPORTED_LEAGUES if leagues_cfg.get(l, {}).get('enabled', False)]
+        game_cache = {l: _fetch_espn_games(l, date) for l in enabled}
+        _game_cache_date = date
+        cache_expiry = datetime.now() + timedelta(minutes=30)
+        with status_lock:
+            status['last_cache_refresh'] = datetime.now().isoformat()
+        logging.info(f"ESPN cache updated: {len(game_cache)} leagues")
 
 
 def _manual_filter_teams(league_cfg):
@@ -624,27 +645,37 @@ def display_module(module, cfg, date, stop_event):
         with status_lock:
             status['pixelcade_healthy'] = False
         logging.info(f"Skipping {module}: Pixelcade recovery hold active for {hold_remaining}s ({hold_reason})")
+        # Pace the module loop so a hold doesn't turn it into a busy spin.
+        _sleep(min(hold_remaining, _health_check_interval(cfg)), stop_event)
         return
 
     with status_lock:
         was_healthy = status.get('pixelcade_healthy', False)
 
     try:
-        check_pixelcade_health(pixelcade_url, timeout)
+        # Ride out a brief blip when the marquee was just working; once it is known
+        # to be down, a single attempt per cycle is enough (the retries only added
+        # ~6s of dead time to every module).
+        check_pixelcade_health(pixelcade_url, timeout, retries=was_healthy)
         startup_grace_period = cfg.get('pixelcade', {}).get('startup_grace_period', 15)
         if not was_healthy and startup_grace_period:
             logging.info(f"Waiting {startup_grace_period}s for Pixelcade hardware to settle after reconnect")
             if _sleep(startup_grace_period, stop_event):
                 return
-            check_pixelcade_health(pixelcade_url, timeout)
+            check_pixelcade_health(pixelcade_url, timeout, retries=False)
         with status_lock:
             status['pixelcade_healthy'] = True
         if not was_healthy:
             logging.info("Pixelcade recovered and ready")
     except (requests.RequestException, tenacity.RetryError) as e:
-        logging.warning(f"Skipping {module}: Pixelcade offline ({e})")
+        if was_healthy:
+            logging.warning(f"Skipping {module}: Pixelcade offline ({e})")
+        else:
+            logging.debug(f"Skipping {module}: Pixelcade still offline ({e})")
         with status_lock:
             status['pixelcade_healthy'] = False
+        # Wait before the next check so an outage doesn't spin through the module list.
+        _sleep(_health_check_interval(cfg), stop_event)
         return
 
     mod_cfg = cfg.get(module, {})

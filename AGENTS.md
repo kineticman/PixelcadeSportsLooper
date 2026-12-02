@@ -23,7 +23,7 @@ Use Python 3.9+ compatible code unless changing the Docker baseline. Follow the 
 
 ## Testing Guidelines
 
-No automated test suite is currently committed. For changes, run at least `python -m py_compile app/*.py` and manually exercise the affected path through `python app/main.py` or Docker. If adding tests, place them under `tests/`, name files `test_*.py`, and prefer mocking `requests.get` so ESPN, RSS, stock, weather, and Pixelcade calls are deterministic.
+Tests live in `tests/` and run with `python3 -m unittest discover -s tests`. For changes, run at least `python -m py_compile app/*.py` and manually exercise the affected path through `python app/main.py` or Docker. If adding tests, place them under `tests/`, name files `test_*.py`, and prefer mocking `requests.get` so ESPN, RSS, stock, weather, and Pixelcade calls are deterministic.
 
 ## Commit & Pull Request Guidelines
 
