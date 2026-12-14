@@ -35,6 +35,14 @@ class FogImageTests(unittest.TestCase):
     def test_missing_art_uses_widget(self):
         self.assertFalse(self._prepare(45))
 
+    def test_fog_image_is_sent_twice(self):
+        with patch.object(looper, '_prepare_fog_image', return_value=True), \
+                patch.object(looper, '_pixelcade_display_get') as display, \
+                patch.object(looper, '_sleep', return_value=False):
+            looper._display_weather({'weather': {'zip_code': '43016'}}, 'http://pixel', None)
+
+        self.assertEqual(display.call_count, 2)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -490,13 +490,18 @@ def _display_weather(cfg, pixelcade_url, stop_event):
         return
     duration = max(mod.get('duration', 13), _minimum_display_seconds(cfg))
     if _prepare_fog_image(zip_code):
-        _pixelcade_display_get(
-            cfg,
-            f"{pixelcade_url}/arcade/stream/custom_art/fognow",
-            params={'ledonly': 'true'},
-            timeout=WEATHER_REQUEST_TIMEOUT,
-            stop_event=stop_event,
-        )
+        # Sent twice: when the first request interrupts a scrolling ticker, pixelweb's
+        # cancel can also kill the new still image and leave the panel blank.
+        for attempt in range(2):
+            if attempt and _sleep(2, stop_event):
+                return
+            _pixelcade_display_get(
+                cfg,
+                f"{pixelcade_url}/arcade/stream/custom_art/fognow",
+                params={'ledonly': 'true'},
+                timeout=WEATHER_REQUEST_TIMEOUT,
+                stop_event=stop_event,
+            )
         _sleep(duration, stop_event)
         return
     try:
