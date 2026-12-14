@@ -76,6 +76,7 @@ services:
     volumes:
       - ./app/config.json:/app/config.json
       - ./pixelcade-runtime:/pixelcade:ro
+      - ./pixelcade-runtime/custom_art:/pixelcade/custom_art
       - /dev:/host-dev:ro
       - /sys:/host-sys
       - /etc/localtime:/etc/localtime:ro

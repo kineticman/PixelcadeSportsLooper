@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- **Fog weather screen**: pixelweb has no fog background and shows an error, so when Open-Meteo reports fog the looper shows its own image with the temperature. Needs `fog.png` and `fog_n.png` (128x32) in `pixelcade-runtime/custom_art/`; without them the normal weather widget runs.
 - **Log rotation for the Pixelcade listener**: `deploy/logrotate-pixelcade.conf` caps `pixelweb-debug.log` at 100 MB with three compressed rotations, since the file otherwise grows unbounded.
 - **Auto-recovery for a missing marquee**: after a failed USB power-on the kernel stops retrying enumeration and the panel stays dark until the cable is reseated. A watchdog thread now power-cycles the port the marquee was last seen on (the software equivalent of replugging it), with backoff. It never resets the whole USB root hub automatically, since that drops every other device on the bus; the root reset stays a manual action. Toggle and timings are in the Pixelcade tab of the admin UI.
 

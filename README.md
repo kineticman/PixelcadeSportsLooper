@@ -113,6 +113,11 @@ reached. SportsLooper sends Pixelcade only the ranked teams that are actually
 playing that day, so Pixelcade's built-in score ticker stays focused on the
 relevant matchups.
 
+Pixelcade has no fog background and shows an error in foggy weather. To replace that
+screen, put 128x32 `fog.png` (day) and `fog_n.png` (night) images in
+`pixelcade-runtime/custom_art/`. When Open-Meteo reports fog, SportsLooper draws the
+temperature on the matching image and displays it instead of the weather widget.
+
 Default display timing is controlled by the module's `duration`. Sports use
 `sports.seconds_per_game` for each matching game. `pixelcade.minimum_display_seconds`
 keeps fast modules on screen for a usable minimum.

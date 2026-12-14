@@ -8,6 +8,7 @@ import threading
 from datetime import datetime, timedelta
 
 import tenacity
+from PIL import Image, ImageDraw, ImageFont
 from tenacity import retry, stop_after_attempt, wait_fixed
 
 if __package__:
@@ -32,6 +33,12 @@ OUTPUT_STALL_SECONDS = 15
 # pixelweb's primary weather source fails slowly before falling back to Open-Meteo
 # (measured 0-17s), so the weather request needs a longer budget than the usual 5s.
 WEATHER_REQUEST_TIMEOUT = 20
+# pixelweb has no fog background and shows an error instead, so fog is drawn here
+# from art in the runtime's custom_art dir and displayed as an ordinary image.
+CUSTOM_ART_DIR = os.environ.get('CUSTOM_ART_DIR', '/pixelcade/custom_art')
+FOG_WEATHER_CODES = (45, 48)
+OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search'
+OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
 _pixelweb_log_offset = None
 
 # Shared state read by web.py for the status endpoint
@@ -420,11 +427,77 @@ def _filter_games_by_teams(games, teams):
     return filtered_games, active_teams
 
 
+def _current_conditions(zip_code):
+    resp = requests.get(
+        OPEN_METEO_GEOCODE_URL,
+        params={'name': zip_code, 'count': 1, 'countryCode': 'US'},
+        timeout=5,
+    )
+    resp.raise_for_status()
+    place = resp.json()['results'][0]
+    resp = requests.get(
+        OPEN_METEO_FORECAST_URL,
+        params={
+            'latitude': place['latitude'],
+            'longitude': place['longitude'],
+            'current': 'temperature_2m,weather_code,is_day',
+            'temperature_unit': 'fahrenheit',
+        },
+        timeout=5,
+    )
+    resp.raise_for_status()
+    return resp.json()['current']
+
+
+def _render_fog_image(temperature, is_day):
+    """Write custom_art/fognow.png: the fog background with the temperature on it."""
+    background = os.path.join(CUSTOM_ART_DIR, 'fog.png' if is_day else 'fog_n.png')
+    with Image.open(background) as source:
+        image = source.convert('RGB')
+    draw = ImageDraw.Draw(image)
+    draw.fontmode = '1'  # no anti-aliasing: it smears on an LED matrix
+    for text, y, size in ((f'{round(temperature)}\u00b0F', 0, 18), ('FOG', 19, 12)):
+        draw.text(
+            (126, y), text, anchor='ra', font=ImageFont.load_default(size=size),
+            fill='white', stroke_width=1, stroke_fill='black',
+        )
+    path = os.path.join(CUSTOM_ART_DIR, 'fognow.png')
+    image.save(path + '.tmp', format='PNG')
+    os.replace(path + '.tmp', path)
+
+
+def _prepare_fog_image(zip_code):
+    """Return True when it is foggy and the replacement image is ready to show.
+
+    Any failure returns False so the normal pixelweb weather widget still runs.
+    """
+    try:
+        current = _current_conditions(zip_code)
+        if current['weather_code'] not in FOG_WEATHER_CODES:
+            return False
+        _render_fog_image(current['temperature_2m'], current['is_day'])
+        return True
+    except (requests.RequestException, OSError, LookupError, TypeError, ValueError) as e:
+        logging.warning("Fog check failed, using the Pixelcade weather widget: %s", e)
+        return False
+
+
 def _display_weather(cfg, pixelcade_url, stop_event):
     mod = cfg.get('weather', {})
     zip_code = mod.get('zip_code', '').strip()
     if not zip_code:
         logging.warning("Weather module: zip_code not configured")
+        return
+    duration = max(mod.get('duration', 13), _minimum_display_seconds(cfg))
+    if _prepare_fog_image(zip_code):
+        _pixelcade_display_get(
+            cfg,
+            f"{pixelcade_url}/arcade/stream/custom_art/fognow",
+            params={'ledonly': 'true'},
+            timeout=WEATHER_REQUEST_TIMEOUT,
+            stop_event=stop_event,
+        )
+        _sleep(duration, stop_event)
         return
     try:
         _pixelcade_display_get(
@@ -443,7 +516,7 @@ def _display_weather(cfg, pixelcade_url, stop_event):
             "previous widget); showing it for the normal window anyway",
             WEATHER_REQUEST_TIMEOUT,
         )
-    _sleep(max(mod.get('duration', 13), _minimum_display_seconds(cfg)), stop_event)
+    _sleep(duration, stop_event)
 
 
 def _display_clock(cfg, pixelcade_url, stop_event):
