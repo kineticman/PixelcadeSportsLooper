@@ -354,16 +354,34 @@ def _pixelcade_display_get(cfg, url, params=None, timeout=5, stop_event=None, co
             last_pixelcade_display_request_at = time.monotonic()
 
 
+def _event_is_near(event, date, days=1):
+    """True when the event's local date is within ``days`` of ``date`` (YYYYMMDD).
+
+    ESPN's default scoreboard falls back to the nearest slate for an off-season league
+    (MLB's is spring training months away), which would put stale or distant games on
+    the marquee. Games that can't be dated are kept.
+    """
+    try:
+        raw = str(event.get('date') or '').replace('Z', '+00:00')
+        local_day = datetime.fromisoformat(raw).astimezone().date()
+        today = datetime.strptime(date, '%Y%m%d').date()
+    except (ValueError, TypeError):
+        return True
+    return abs((local_day - today).days) <= days
+
+
 def _fetch_espn_games(league, date):
     # Deliberately no ``dates`` parameter: pixelweb fetches ESPN's default
     # scoreboard, which still shows the previous day's slate for part of the
     # morning. Filtering a different day's games than pixelweb draws sends it team
-    # names it cannot find, and it shows "no games". ``date`` only keys the cache.
+    # names it cannot find, and it shows "no games". ``date`` keys the cache and
+    # bounds which of those games count as current.
     try:
         url = f"{ESPN_BASE_URL}/{SUPPORTED_LEAGUES[league]}/scoreboard"
         resp = requests.get(url, timeout=5)
         resp.raise_for_status()
-        return resp.json().get('events', [])
+        events = resp.json().get('events', [])
+        return [event for event in events if _event_is_near(event, date)]
     except requests.RequestException as e:
         logging.error(f"ESPN API error for {league}: {e}")
         return game_cache.get(league, [])

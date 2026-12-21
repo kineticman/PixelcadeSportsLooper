@@ -202,11 +202,37 @@ if __name__ == '__main__':
 class EspnScoreboardUrlTests(unittest.TestCase):
     def test_uses_default_scoreboard_to_match_pixelweb(self):
         with patch.object(looper.requests, 'get') as get:
-            get.return_value.json.return_value = {'events': ['g']}
+            get.return_value.json.return_value = {'events': [{}]}
             games = looper._fetch_espn_games('nfl', '20261221')
 
-        self.assertEqual(games, ['g'])
+        self.assertEqual(games, [{}])
         url = get.call_args.args[0]
         self.assertTrue(url.endswith('/football/nfl/scoreboard'))
         self.assertNotIn('dates', url)
         self.assertNotIn('dates', get.call_args.kwargs.get('params') or {})
+
+
+class EspnCurrentGamesTests(unittest.TestCase):
+    def _event(self, local_day_offset):
+        day = datetime(2026, 12, 21, 12, 0).astimezone() + timedelta(days=local_day_offset)
+        return {'date': day.isoformat()}
+
+    def test_keeps_games_within_a_day_of_today(self):
+        for offset in (-1, 0, 1):
+            self.assertTrue(looper._event_is_near(self._event(offset), '20261221'))
+
+    def test_drops_distant_off_season_slate(self):
+        self.assertFalse(looper._event_is_near({'date': '2027-02-19T18:05Z'}, '20261221'))
+        self.assertFalse(looper._event_is_near(self._event(-2), '20261221'))
+
+    def test_keeps_events_it_cannot_date(self):
+        self.assertTrue(looper._event_is_near({}, '20261221'))
+        self.assertTrue(looper._event_is_near({'date': 'soon'}, '20261221'))
+
+    def test_fetch_filters_default_scoreboard(self):
+        events = [self._event(0), {'date': '2027-02-19T18:05Z'}]
+        with patch.object(looper.requests, 'get') as get:
+            get.return_value.json.return_value = {'events': events}
+            games = looper._fetch_espn_games('mlb', '20261221')
+
+        self.assertEqual(games, [events[0]])
