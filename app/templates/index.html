@@ -381,6 +381,27 @@
                   <input type="number" class="form-control" id="autoRecoveryInterval" min="60" max="3600">
                 </div>
               </div>
+              <div class="row g-2 mt-2 align-items-start">
+                <div class="col">
+                  <div class="form-check form-switch mb-1">
+                    <input class="form-check-input" type="checkbox" id="quietWindowEnabled" onchange="syncQuietWindow()">
+                    <label class="form-check-label" for="quietWindowEnabled">Scheduled power (quiet window)</label>
+                  </div>
+                  <div class="form-text mb-0">Pause auto-recovery while a smart plug has the marquee switched off (local time)</div>
+                </div>
+                <div class="col">
+                  <label class="form-label">Weekday on</label>
+                  <input type="time" class="form-control" id="quietWeekdayOn">
+                </div>
+                <div class="col">
+                  <label class="form-label">Weekend on</label>
+                  <input type="time" class="form-control" id="quietWeekendOn">
+                </div>
+                <div class="col">
+                  <label class="form-label">Off</label>
+                  <input type="time" class="form-control" id="quietOff">
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -574,6 +595,12 @@ function populateAll() {
   document.getElementById('autoRecoveryAfter').value = cfg.pixelcade?.auto_recovery_after_seconds ?? 120;
   document.getElementById('autoRecoveryInterval').value = cfg.pixelcade?.auto_recovery_interval_seconds ?? 300;
   syncAutoRecovery();
+  const quiet = cfg.pixelcade?.quiet_window || {};
+  document.getElementById('quietWindowEnabled').checked = quiet.enabled ?? false;
+  document.getElementById('quietWeekdayOn').value = quiet.weekday_on ?? '17:15';
+  document.getElementById('quietWeekendOn').value = quiet.weekend_on ?? '08:00';
+  document.getElementById('quietOff').value = quiet.off ?? '22:15';
+  syncQuietWindow();
   renderUsbRootOptions({available_usb_roots: [], usb_root: cfg.pixelcade?.usb_root ?? '', detected_usb_root: ''});
   document.getElementById('startupBanner').value   = cfg.startup?.banner ?? '';
 
@@ -869,6 +896,12 @@ function buildConfig() {
       auto_recovery_after_seconds: parseInt(document.getElementById('autoRecoveryAfter').value) || 120,
       auto_recovery_interval_seconds: parseInt(document.getElementById('autoRecoveryInterval').value) || 300,
       usb_root: document.getElementById('usbRoot')?.value || cfg.pixelcade?.usb_root || '',
+      quiet_window: {
+        enabled: document.getElementById('quietWindowEnabled')?.checked ?? false,
+        weekday_on: document.getElementById('quietWeekdayOn').value || '17:15',
+        weekend_on: document.getElementById('quietWeekendOn').value || '08:00',
+        off: document.getElementById('quietOff').value || '22:15',
+      },
     },
     startup: {
       banner: document.getElementById('startupBanner').value.trim(),
@@ -996,6 +1029,15 @@ function syncAutoRecovery() {
   const enabled = document.getElementById('autoRecoveryEnabled');
   if (!enabled) return;
   ['autoRecoveryAfter', 'autoRecoveryInterval'].forEach(id => {
+    const field = document.getElementById(id);
+    if (field) field.disabled = !enabled.checked;
+  });
+}
+
+function syncQuietWindow() {
+  const enabled = document.getElementById('quietWindowEnabled');
+  if (!enabled) return;
+  ['quietWeekdayOn', 'quietWeekendOn', 'quietOff'].forEach(id => {
     const field = document.getElementById(id);
     if (field) field.disabled = !enabled.checked;
   });

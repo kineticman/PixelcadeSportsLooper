@@ -197,3 +197,16 @@ class OfflineHealthCheckTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EspnScoreboardUrlTests(unittest.TestCase):
+    def test_uses_default_scoreboard_to_match_pixelweb(self):
+        with patch.object(looper.requests, 'get') as get:
+            get.return_value.json.return_value = {'events': ['g']}
+            games = looper._fetch_espn_games('nfl', '20261221')
+
+        self.assertEqual(games, ['g'])
+        url = get.call_args.args[0]
+        self.assertTrue(url.endswith('/football/nfl/scoreboard'))
+        self.assertNotIn('dates', url)
+        self.assertNotIn('dates', get.call_args.kwargs.get('params') or {})

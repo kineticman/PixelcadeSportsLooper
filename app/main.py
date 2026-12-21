@@ -24,7 +24,7 @@ logging.basicConfig(
 logging.getLogger('werkzeug').setLevel(logging.ERROR)
 logging.getLogger('werkzeug.serving').setLevel(logging.ERROR)
 
-from looper import config_lock, load_config, main_loop, pixelcade_serial_present, status, status_lock
+from looper import config_lock, in_quiet_window, load_config, main_loop, pixelcade_serial_present, status, status_lock
 import web
 
 web.init(config_lock, status, status_lock)
@@ -63,6 +63,17 @@ def auto_recovery_loop(stop_event):
             if not pixelcade_cfg.get('auto_recovery', True):
                 missing_since = None
                 attempts = 0
+                continue
+
+            if in_quiet_window(cfg):
+                # Scheduled power-off: a missing device is expected. Restart the
+                # clock so recovery waits out the post-power-on enumeration delay.
+                if missing_since is not None:
+                    logging.info("Pixelcade quiet window: auto-recovery paused")
+                missing_since = None
+                attempts = 0
+                with status_lock:
+                    status['pixelcade_auto_recovery_state'] = 'quiet'
                 continue
 
             if pixelcade_serial_present():

@@ -11,7 +11,13 @@
     "auto_recovery": true,
     "auto_recovery_after_seconds": 120,
     "auto_recovery_interval_seconds": 300,
-    "usb_root": ""
+    "usb_root": "",
+    "quiet_window": {
+      "enabled": false,
+      "weekday_on": "17:15",
+      "weekend_on": "08:00",
+      "off": "22:15"
+    }
   },
   "startup": {
     "banner": "SportsLooper"

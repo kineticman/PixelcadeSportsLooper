@@ -156,6 +156,33 @@ def pixelcade_serial_present():
     return _serial_device_present()
 
 
+def _parse_clock_time(value):
+    return datetime.strptime(str(value).strip(), '%H:%M').time()
+
+
+def in_quiet_window(cfg, now=None):
+    """True when the marquee is scheduled to be powered off.
+
+    The marquee sits on a smart plug with a daily schedule, so a missing serial
+    device outside its powered window is expected and not worth recovering.
+    ``pixelcade.quiet_window`` describes the powered window: ``off`` is when the
+    plug cuts power, ``weekday_on``/``weekend_on`` (HH:MM, local time) are when it
+    comes back. A missing or malformed setting disables the quiet window.
+    """
+    window = (cfg.get('pixelcade') or {}).get('quiet_window') or {}
+    if not window.get('enabled', False):
+        return False
+    now = now or datetime.now()
+    try:
+        off_at = _parse_clock_time(window['off'])
+        on_key = 'weekend_on' if now.weekday() >= 5 else 'weekday_on'
+        on_at = _parse_clock_time(window.get(on_key) or window['weekday_on'])
+    except (KeyError, ValueError):
+        logging.warning("Ignoring pixelcade.quiet_window: times must be HH:MM")
+        return False
+    return not (on_at <= now.time() < off_at)
+
+
 
 def _recovery_hold_remaining():
     with status_lock:
@@ -328,8 +355,12 @@ def _pixelcade_display_get(cfg, url, params=None, timeout=5, stop_event=None, co
 
 
 def _fetch_espn_games(league, date):
+    # Deliberately no ``dates`` parameter: pixelweb fetches ESPN's default
+    # scoreboard, which still shows the previous day's slate for part of the
+    # morning. Filtering a different day's games than pixelweb draws sends it team
+    # names it cannot find, and it shows "no games". ``date`` only keys the cache.
     try:
-        url = f"{ESPN_BASE_URL}/{SUPPORTED_LEAGUES[league]}/scoreboard?dates={date}"
+        url = f"{ESPN_BASE_URL}/{SUPPORTED_LEAGUES[league]}/scoreboard"
         resp = requests.get(url, timeout=5)
         resp.raise_for_status()
         return resp.json().get('events', [])

@@ -113,6 +113,13 @@ reached. SportsLooper sends Pixelcade only the ranked teams that are actually
 playing that day, so Pixelcade's built-in score ticker stays focused on the
 relevant matchups.
 
+If the marquee is on a scheduled smart plug, set `pixelcade.quiet_window.enabled`
+to `true` (Pixelcade tab, "Scheduled power"). `weekday_on`,
+`weekend_on` (Saturday and Sunday) and `off` are local `HH:MM` times. Outside
+that powered window the auto-recovery watchdog stays idle instead of resetting
+the USB port of a marquee that is simply switched off. Once the window opens,
+recovery still waits `auto_recovery_after_seconds` for the device to appear.
+
 Pixelcade has no fog background and shows an error in foggy weather. To replace that
 screen, put 128x32 `fog.png` (day) and `fog_n.png` (night) images in
 `pixelcade-runtime/custom_art/`. When Open-Meteo reports fog, SportsLooper draws the
