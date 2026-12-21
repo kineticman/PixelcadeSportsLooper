@@ -120,6 +120,23 @@ that powered window the auto-recovery watchdog stays idle instead of resetting
 the USB port of a marquee that is simply switched off. Once the window opens,
 recovery still waits `auto_recovery_after_seconds` for the device to appear.
 
+Pixelweb bundles team logos for the pro leagues only (and a few are out of date, such
+as newer MLS and NHL franchises), so college teams show no art. It also reads custom
+logos from `sports/<league>/<abbr>.png` relative to its working directory, which is
+`/app` in the container; `docker-compose.yml` mounts `pixelcade-runtime/sports` there.
+`tools/fetch_ticker_logos.py` builds matching logos (32px tall, 4 colors, like the
+bundled set) from ESPN's public team logos:
+
+```
+python3 tools/fetch_ticker_logos.py college-football
+python3 tools/fetch_ticker_logos.py mens-college-basketball
+python3 tools/fetch_ticker_logos.py usa.1 --only clt,sd   # fill specific gaps
+```
+
+Existing files are skipped unless `--force` is given. If `pixelcade-runtime/sports/`
+is owned by root, create the league folder first. Check the pixelweb debug log for
+`Could not locate sports logo` to see which teams are still missing.
+
 Pixelcade has no fog background and shows an error in foggy weather. To replace that
 screen, put 128x32 `fog.png` (day) and `fog_n.png` (night) images in
 `pixelcade-runtime/custom_art/`. When Open-Meteo reports fog, SportsLooper draws the

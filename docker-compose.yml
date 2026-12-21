@@ -63,6 +63,9 @@ services:
     volumes:
       - /dev:/dev
       - ./pixelcade-runtime:/pixelcade
+      # pixelweb resolves custom team logos (sports/<league>/<abbr>.png) relative to its
+      # working directory, which is /app in this image, not the -p /pixelcade path.
+      - ./pixelcade-runtime/sports:/app/sports:ro
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
 

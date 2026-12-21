@@ -8,6 +8,8 @@
 
 - **Quiet window for a scheduled marquee**: `pixelcade.quiet_window` describes when a smart plug powers the marquee (weekday/weekend on-times and an off-time). Outside it, the auto-recovery watchdog pauses instead of power-cycling the USB port of a marquee that is switched off. Off by default; set it in the Pixelcade tab of the admin UI.
 
+- **Ticker logo builder and mount**: `tools/fetch_ticker_logos.py` builds bundled-style team logos from ESPN for leagues pixelweb has no art for (college football and basketball, newer MLS/NHL teams). Pixelweb reads custom logos relative to its working directory (`/app`), so `docker-compose.yml` now mounts `pixelcade-runtime/sports` at `/app/sports`; before, logos placed in the runtime folder were silently ignored.
+
 ### Changed
 - **Pixelcade USB root auto-detection**: recovery root resets now target the USB root hub the detected device is attached to, falling back to the configured `pixelcade.usb_root` only when no device is present, so recovery survives moving the marquee to a different port.
 - **Configuration is local state**: `app/config.json` is no longer tracked. New installations copy `app/config.example.json` and configure the app through the admin UI.

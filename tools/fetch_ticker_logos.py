@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Build pixelweb-style ticker logos from ESPN's public team logos.
+
+pixelweb looks for ticker logos at <runtime>/sports/<league>/<abbr>.png, using the
+lowercased ESPN team abbreviation. It bundles logos for the pro leagues only, so
+college teams (and newer franchises) log "Could not locate sports logo" and get no
+art. This script fills those gaps with logos styled like the bundled ones:
+32px tall, tightly cropped, hard (binary) alpha edges, and a small flat palette.
+
+Usage:
+    python3 tools/fetch_ticker_logos.py mens-college-basketball
+    python3 tools/fetch_ticker_logos.py college-football --out pixelcade-runtime/sports
+    python3 tools/fetch_ticker_logos.py nhl --only uta --preview /tmp/preview.png
+
+Existing files are skipped unless --force is given. Requires Pillow and requests.
+"""
+import argparse
+import io
+import os
+import sys
+
+import requests
+from PIL import Image, ImageEnhance
+
+ESPN_SPORTS = {
+    'mens-college-basketball': 'basketball/mens-college-basketball',
+    'womens-college-basketball': 'basketball/womens-college-basketball',
+    'college-football': 'football/college-football',
+    'college-baseball': 'baseball/college-baseball',
+    'nhl': 'hockey/nhl',
+    'nba': 'basketball/nba',
+    'nfl': 'football/nfl',
+    'mlb': 'baseball/mlb',
+    'wnba': 'basketball/wnba',
+    'usa.1': 'soccer/usa.1',
+}
+
+HEIGHT = 32
+MAX_WIDTH = 32          # bundled logos: median 32px wide (range 23-42)
+PALETTE_COLORS = 4      # bundled logos have a median of 4 colors
+SATURATION = 1.25       # LED panels wash out pastel colors
+ALPHA_CUTOFF = 128
+MIN_BRIGHTNESS = 45     # all-black logos (e.g. Wake Forest) vanish on the panel
+# Default art that passes the brightness check but still loses a dark fill on a black
+# panel (Ohio State's block O): always use ESPN's dark-background variant for these.
+DARK_VARIANT_TEAMS = {'college-football': {'osu'}, 'mens-college-basketball': {'osu'},
+                      'womens-college-basketball': {'osu'}}
+
+
+def fetch_teams(league):
+    url = f'https://site.api.espn.com/apis/site/v2/sports/{ESPN_SPORTS[league]}/teams'
+    resp = requests.get(url, params={'limit': 1000}, timeout=15)
+    resp.raise_for_status()
+    teams = resp.json()['sports'][0]['leagues'][0]['teams']
+    return [entry['team'] for entry in teams]
+
+
+def pixelate(png_bytes):
+    """Return a 32px-tall RGBA image in the bundled-logo style."""
+    src = Image.open(io.BytesIO(png_bytes)).convert('RGBA')
+    bbox = src.getchannel('A').point(lambda a: 255 if a > ALPHA_CUTOFF else 0).getbbox()
+    if bbox is None:
+        raise ValueError('logo is fully transparent')
+    src = src.crop(bbox)
+
+    scale = min(HEIGHT / src.height, MAX_WIDTH / src.width)
+    size = (max(1, round(src.width * scale)), max(1, round(src.height * scale)))
+    # Resize with premultiplied alpha so edges don't pick up dark/white fringes.
+    small = src.convert('RGBa').resize(size, Image.LANCZOS).convert('RGBA')
+
+    alpha = small.getchannel('A').point(lambda a: 255 if a >= ALPHA_CUTOFF else 0)
+    rgb = ImageEnhance.Color(small.convert('RGB')).enhance(SATURATION)
+    rgb = ImageEnhance.Contrast(rgb).enhance(1.1)
+    rgb = rgb.quantize(colors=PALETTE_COLORS, method=Image.MEDIANCUT, dither=Image.NONE).convert('RGB')
+
+    out = rgb.convert('RGBA')
+    out.putalpha(alpha)
+    # Zero the colour of transparent pixels, like the bundled files.
+    clear = Image.new('RGBA', out.size, (0, 0, 0, 0))
+    out = Image.composite(out, clear, alpha)
+
+    # Pad to the full 32px height, keeping the logo bottom-aligned like the bundled set.
+    canvas = Image.new('RGBA', (out.width, HEIGHT), (0, 0, 0, 0))
+    canvas.paste(out, (0, HEIGHT - out.height))
+    return canvas
+
+
+def logo_urls(team):
+    """Candidate logo URLs: the default one first, then the dark-background variant."""
+    default, dark = [], []
+    for logo in team.get('logos') or []:
+        rel = logo.get('rel') or []
+        (dark if 'dark' in rel else default).append(logo['href'])
+    return default + dark
+
+
+def dark_logo_url(team):
+    """ESPN's dark-background variant, or None when the team has none."""
+    for logo in team.get('logos') or []:
+        if 'dark' in (logo.get('rel') or []):
+            return logo['href']
+    return None
+
+
+def brightness(img):
+    """Mean luma (0-255) of the visible pixels; near zero means invisible on an LED panel."""
+    px = [p for p in img.getdata() if p[3]]
+    if not px:
+        return 0.0
+    return sum(0.299 * r + 0.587 * g + 0.114 * b for r, g, b, _ in px) / len(px)
+
+
+def best_logo(team, prefer_dark=False):
+    """Pixelate the first candidate that will actually show up on a black panel.
+
+    prefer_dark uses ESPN's dark-background variant outright, for logos whose
+    default art is bright enough to pass the brightness check but still loses a
+    dark fill on the panel (see DARK_VARIANT_TEAMS).
+    """
+    urls = logo_urls(team)
+    if prefer_dark:
+        dark = dark_logo_url(team)
+        if dark:
+            urls = [dark] + [u for u in urls if u != dark]
+    best, best_luma = None, -1.0
+    for url in urls:
+        resp = requests.get(url, timeout=15)
+        resp.raise_for_status()
+        img = pixelate(resp.content)
+        luma = brightness(img)
+        if luma >= MIN_BRIGHTNESS or prefer_dark:
+            return img
+        if luma > best_luma:
+            best, best_luma = img, luma
+    if best is None:
+        raise ValueError('no logo URL')
+    return best
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('league', choices=sorted(ESPN_SPORTS))
+    parser.add_argument('--out', default=os.path.join('pixelcade-runtime', 'sports'),
+                        help='sports logo root (default: pixelcade-runtime/sports)')
+    parser.add_argument('--only', help='comma-separated abbreviations to build (case-insensitive)')
+    parser.add_argument('--force', action='store_true', help='overwrite existing files')
+    parser.add_argument('--preview', help='also write a scaled contact sheet PNG here')
+    args = parser.parse_args()
+
+    only = {a.strip().lower() for a in args.only.split(',')} if args.only else None
+    dest = os.path.join(args.out, args.league)
+    os.makedirs(dest, exist_ok=True)
+
+    built, skipped, failed = [], 0, []
+    for team in fetch_teams(args.league):
+        abbr = (team.get('abbreviation') or '').strip().lower()
+        if not abbr or (only and abbr not in only):
+            continue
+        path = os.path.join(dest, f'{abbr}.png')
+        if os.path.exists(path) and not args.force:
+            skipped += 1
+            continue
+        try:
+            prefer_dark = abbr in DARK_VARIANT_TEAMS.get(args.league, ())
+            best_logo(team, prefer_dark).save(path, optimize=True)
+            built.append((abbr, path))
+        except Exception as e:
+            failed.append((abbr, str(e)))
+
+    print(f'{args.league}: built {len(built)}, skipped {skipped} existing, failed {len(failed)}')
+    for abbr, err in failed:
+        print(f'  failed {abbr}: {err}', file=sys.stderr)
+
+    if args.preview and built:
+        cell, cols = 38 * 4, 8
+        rows = (len(built) + cols - 1) // cols
+        sheet = Image.new('RGBA', (cols * cell, rows * 36 * 4), (0, 0, 0, 255))
+        for i, (_, path) in enumerate(built):
+            im = Image.open(path)
+            big = im.resize((im.width * 4, im.height * 4), Image.NEAREST)
+            sheet.paste(big, ((i % cols) * cell, (i // cols) * 36 * 4), big)
+        sheet.save(args.preview)
+        print(f'preview: {args.preview}')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
