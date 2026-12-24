@@ -4,6 +4,7 @@ import logging
 import os
 import json
 import glob
+import random
 import threading
 from datetime import datetime, timedelta
 
@@ -40,6 +41,16 @@ FOG_WEATHER_CODES = (45, 48)
 OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search'
 OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
 _pixelweb_log_offset = None
+
+# Views the 'random' clock type picks from; keep in step with the admin UI's list.
+CLOCK_TYPES = (
+    'normal', 'word', 'retro', 'pacman', 'mspacman', 'galaga',
+    'galaga2', 'arkanoid', 'arkanoid2', 'tron', 'tempest', 'burgertime',
+    'dkong', 'dkong2', 'invaders', 'centipede', 'asteroids', 'digdug',
+    'digdug2', 'frogger', 'frogger2', 'tetris', 'tetris2', 'puzzlebobble',
+    'castlevania', 'metroid', 'sf2',
+)
+_last_random_clock_type = None
 
 # Shared state read by web.py for the status endpoint
 status = {
@@ -573,6 +584,15 @@ def _display_weather(cfg, pixelcade_url, stop_event):
     _sleep(duration, stop_event)
 
 
+def _random_clock_type():
+    """Pick a clock view, never the same one twice in a row."""
+    global _last_random_clock_type
+    _last_random_clock_type = random.choice(
+        [t for t in CLOCK_TYPES if t != _last_random_clock_type]
+    )
+    return _last_random_clock_type
+
+
 def _display_clock(cfg, pixelcade_url, stop_event):
     mod = cfg.get('clock', {})
     params = {
@@ -587,10 +607,15 @@ def _display_clock(cfg, pixelcade_url, stop_event):
         params['color'] = color
 
     clock_type = str(mod.get('type', '')).strip()
+    is_random = clock_type.lower() == 'random'
+    if is_random:
+        clock_type = _random_clock_type()
+        logging.info("Random clock view: %s", clock_type)
     if clock_type:
         params['clockType'] = clock_type
 
-    if mod.get('auto_cycle', False):
+    # Auto-cycle would have pixelweb switch away from the view picked here.
+    if mod.get('auto_cycle', False) and not is_random:
         params['autoCycle'] = 'true'
         cycle_frequency = str(mod.get('cycle_frequency', '60s')).strip()
         if cycle_frequency:

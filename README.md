@@ -106,6 +106,9 @@ The main sections are:
 | `stocks`, `news` | Optional stock ticker and RSS feed settings |
 | Widget sections | Enable and set display duration for Pixelcade Companion widgets |
 
+Set `clock.type` to `random` ("Random" in the admin UI) to show a different clock
+view each time the clock comes up. Auto-cycle is ignored in this mode.
+
 For college football and men's/women's college basketball, set a league's
 `top25_auto` option to `true` to refresh its team filter once per local calendar
 day. The saved `teams` value remains available as a fallback when ESPN cannot be
